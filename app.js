@@ -5,6 +5,13 @@
   var KEY = "ino-progress-v1";
   var state = load();
   function blank() { return { results: {}, review: {}, days: {}, sections: {}, mastered: 0 }; }
+  // Nem sempre dá para ouvir (ônibus sem fone, reunião do lado). Com o modo ligado,
+  // a escuta vira exercício escrito a partir do português, nas lições e na revisão.
+  function semAudio() { return !!state.semAudio; }
+  function subDe(s) {
+    if (s && s.type === "listen" && semAudio()) return "Sem som: escreva a frase em inglês";
+    return (s && s.subtitle) || "";
+  }
   function load() {
     try {
       var s = JSON.parse(localStorage.getItem(KEY));
@@ -513,7 +520,10 @@
     try { if (voice) u.voice = voice; } catch (e) {}
     speechSynthesis.speak(u);
   }
-  function listen(text) { return '<button class="listen" data-speak="' + esc(plain(text)) + '">' + I.sound + 'Ouvir</button>'; }
+  function listen(text) {
+    if (semAudio()) return "";   // com o som desligado, nada de botão de tocar pela tela
+    return '<button class="listen" data-speak="' + esc(plain(text)) + '">' + I.sound + 'Ouvir</button>';
+  }
   app.addEventListener("click", function (e) {
     var b = e.target.closest("[data-speak]"); if (b) { e.stopPropagation(); speak(b.getAttribute("data-speak")); }
   });
@@ -833,7 +843,7 @@
     if (!unlocked(w)) h += '<div class="bub-sub">Conclua o ' + esc(WEEKS[w.idx - 1].title) + ' para liberar.</div><button class="bub-btn off" disabled>Bloqueado</button>';
     else if (!avail) h += '<div class="bub-sub">Conclua as etapas anteriores deste módulo.</div><button class="bub-btn off" disabled>Bloqueado</button>';
     else {
-      var info = isDone ? (d.total ? "Feito, " + d.score + " de " + d.total + " acertos" : "Feito") : esc(s.subtitle || ""), pw = isDone ? pendingOf(s).length : 0;
+      var info = isDone ? (d.total ? "Feito, " + d.score + " de " + d.total + " acertos" : "Feito") : esc(subDe(s)), pw = isDone ? pendingOf(s).length : 0;
       if (pw) {
         h += '<div class="bub-sub">' + info + '. ' + pw + (pw === 1 ? " questão para reforçar." : " questões para reforçar.") + '</div>' +
           '<button class="bub-btn" data-reinforce="' + s.id + '">Reforçar ' + pw + (pw === 1 ? " questão" : " questões") + '</button>' +
@@ -1088,7 +1098,7 @@
   // ---------- Seções de leitura ----------
   function renderSection() {
     var ref = SECTIONS[view.id], s = ref.section;
-    var html = top(ref.week.title, s.title) + '<h1>' + esc(s.title) + '</h1><p class="muted">' + esc(s.subtitle || "") + '</p>';
+    var html = top(ref.week.title, s.title) + '<h1>' + esc(s.title) + '</h1><p class="muted">' + esc(subDe(s)) + '</p>';
     if (s.type === "summary") {
       if (s.intro) html += '<p class="small" style="margin:16px 0">' + s.intro + '</p>';
       s.cards.forEach(function (c, i) {
@@ -1286,10 +1296,14 @@
         }
       }
     } else {
-      var isListen = sec.type === "listen";
-      if (isListen) {
+      var isListen = sec.type === "listen", mudo = isListen && semAudio();
+      if (isListen && !mudo) {
         html += '<div class="kicker">Ouça e monte a frase</div><div class="play-row"><button class="play" id="play" aria-label="Ouvir">' + I.sound + '</button>' +
-          '<button class="play slow" id="slow" aria-label="Ouvir devagar">' + "Devagar" + '</button></div>';
+          '<button class="play slow" id="slow" aria-label="Ouvir devagar">' + "Devagar" + '</button></div>' +
+          (ask ? '<button class="sem-audio" id="sem-audio">Não posso ouvir agora</button>' : "");
+      } else if (mudo) {
+        // Sem áudio: a mesma frase vira exercício escrito, a partir do português.
+        html += '<div class="kicker">Sem som: como se diz em inglês?</div><div class="q">' + esc(ptOf(it) || it.pt || "") + '</div>';
       } else html += '<div class="kicker">Como se diz em inglês?</div><div class="q">' + esc(it.q) + '</div>';
       if (ask) {
         if (m === "tap") {
@@ -1339,10 +1353,16 @@
       if (before < goal() && state.days[today()] >= goal()) { celebrate(); toast("Meta do dia batida!"); }
       render();
     };
-    if (sec.type === "listen" && S.phase === "ask") {
+    if (sec.type === "listen" && S.phase === "ask" && !semAudio()) {
       document.getElementById("play").onclick = function () { speak(it.full); };
       document.getElementById("slow").onclick = function () { speak(it.full, 0.6); };
       if (!S.autoplayed) { S.autoplayed = true; setTimeout(function () { speak(it.full); }, 250); }
+      var bt = document.getElementById("sem-audio");
+      if (bt) bt.onclick = function () {
+        try { speechSynthesis.cancel(); } catch (e) {}
+        state.semAudio = true; save(); render();
+        toast("Sem som: as escutas viram exercício escrito.");
+      };
     }
     if (S.phase === "ask") {
       var ans = document.getElementById("ans");
@@ -1398,7 +1418,7 @@
           commit(norm(built) === norm(plain(it.full)), built);
         } else if (sec.type === "listen") {
           var lv = ans.value.trim(); if (!lv) return;
-          var rl = corrigeFrase(it, lv, true); S.dedo = !!rl.dedo; commit(rl.ok, lv);
+          var rl = corrigeFrase(it, lv, !semAudio()); S.dedo = !!rl.dedo; S.outras = !!rl.outras; commit(rl.ok, lv);
         } else {
           var tv = ans.value.trim();
           if (!tv) { S.answer = ""; S.phase = "grade"; render(); return; }
@@ -1769,12 +1789,27 @@
       '<button class="listen" id="voz-test">' + I.sound + 'Ouvir</button></div></div>' +
       '<p class="tiny muted" style="margin-top:6px">No iPhone dá para baixar vozes bem melhores em Ajustes → Acessibilidade → Conteúdo Falado → Vozes → Inglês.</p>';
   }
+  function audioRow() {
+    return '<div class="goal-set" style="margin-top:14px"><span>Áudio</span><div class="seg">' +
+      '<button data-audio="0" class="' + (semAudio() ? "" : "on") + '">Com som</button>' +
+      '<button data-audio="1" class="' + (semAudio() ? "on" : "") + '">Sem som</button></div></div>' +
+      '<p class="tiny muted" style="margin-top:6px">Sem som, as questões de escuta aparecem em português para você escrever em inglês — nas lições e na revisão. Nada é pulado.</p>';
+  }
+  function bindAudio() {
+    app.querySelectorAll("[data-audio]").forEach(function (b) { b.onclick = function () {
+      var off = b.getAttribute("data-audio") === "1";
+      if (off) { try { speechSynthesis.cancel(); } catch (e) {} }
+      state.semAudio = off; save(); render();
+      toast(off ? "Sem som: as escutas viram exercício escrito." : "Som ligado de novo.");
+    }; });
+  }
   function bindVoz() {
     var sel = document.getElementById("voz"); if (!sel) return;
     var teste = function () { speak("This is how your lessons will sound."); };
     sel.onchange = function () { state.voice = sel.value; save(); pickVoice(); teste(); };
     var t = document.getElementById("voz-test"); if (t) t.onclick = teste;
   }
+
   function renderErrors() {
     var pend = pendingIds().sort(), answered = 0; for (var k in state.results) answered += state.results[k].seen;
     var doneMods = WEEKS.filter(complete).length;
@@ -1783,7 +1818,7 @@
       '<div><b>' + answered + '</b>respostas</div><div><b>' + state.mastered + '</b>erros<br>superados</div></div>' + weekChart() +
       '<div class="goal-set"><span>Meta diária</span><div class="seg">' + [10, 20, 30].map(function (g) { return '<button data-goal="' + g + '" class="' + (goalPick() === g ? "on" : "") + '">' + g + '</button>'; }).join("") + '</div></div>' +
       (state.goalNext ? '<p class="tiny muted" style="margin-top:6px">A partir de amanhã, ' + state.goalNext + ' por dia. Hoje ainda vale ' + goal() + '.</p>' : "") +
-      vozRow();
+      audioRow() + vozRow();
     var last = state.lastBackup;
     html += '<details class="advanced"' + (auth ? "" : " open") + '><summary>Backup manual</summary><section class="backup"><p class="muted small">' +
       (last ? "Último backup em " + shortDate(last) + "." : "Você ainda não fez nenhum backup.") +
@@ -1797,7 +1832,7 @@
     app.innerHTML = html;
     bindProfile(); bindAccount();
     document.getElementById("redo-pl").onclick = function () { go({ name: "placement" }); };
-    bindVoz();
+    bindVoz(); bindAudio();
     app.querySelectorAll("[data-goal]").forEach(function (b) { b.onclick = function () {
       var n = +b.getAttribute("data-goal"), hoje = goal();
       if (n >= hoje) {
