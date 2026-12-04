@@ -1274,7 +1274,11 @@
     S.tiles = S.tiles || [];
     html += '<div class="qbody' + (ask ? "" : " settled") + '">';
     if (sec.type === "fill") {
-      html += '<div class="q">' + qHtml(it.q, ask ? (m === "tap" && S.pick ? splitFill(S.pick, blanksIn(it)) : null) : answerParts(it.full), ask ? hintVerb(it) : null) + '</div><div id="vbox"></div>';
+      html += '<div class="q">' + qHtml(it.q, ask ? (m === "tap" && S.pick ? splitFill(S.pick, blanksIn(it)) : null) : answerParts(it.full), ask ? hintVerb(it) : null) + '</div>';
+      // Sem opções, a frase sozinha nem sempre diz qual forma se espera ("I ___ (work)"
+      // caberia em vários tempos). O português tira a dúvida sem entregar a resposta.
+      if (ask && m === "type") { var ptq = ptOf(it); if (ptq) html += '<div class="q-pt">' + esc(ptq) + '</div>'; }
+      html += '<div id="vbox"></div>';
       if (ask) {
         if (m === "tap") {
           html += '<div class="opts">' + optionsFor(it).map(function (o, k) {
@@ -2334,5 +2338,5 @@
   updateTabAvatar();
   checkOffline();
   loadApiConfig();
-  window.__audit = { SECTIONS: SECTIONS, WEEKS: WEEKS, ITEMS: ITEMS, vozesEn: vozesEn, vozLabel: vozLabel, mergeStates: mergeStates, reparaPassadas: reparaPassadas, abrir: openSection, tela: function () { return view; }, secGrau: secGrau, modGrau: modGrau, estado: state, corrigeFrase, formasF, redoIds: redoIds, secRuns: secRuns, isRight: isRight, optionsFor: optionsFor, verbForms: verbForms, pastOf: pastOf, ppOf: ppOf, ingOf: ingOf, sOf: sOf, tilesFor: tilesFor };
+  window.__audit = { render: render, ptOf: ptOf, SECTIONS: SECTIONS, WEEKS: WEEKS, ITEMS: ITEMS, vozesEn: vozesEn, vozLabel: vozLabel, mergeStates: mergeStates, reparaPassadas: reparaPassadas, abrir: openSection, tela: function () { return view; }, secGrau: secGrau, modGrau: modGrau, estado: state, corrigeFrase, formasF, redoIds: redoIds, secRuns: secRuns, isRight: isRight, optionsFor: optionsFor, verbForms: verbForms, pastOf: pastOf, ppOf: ppOf, ingOf: ingOf, sOf: sOf, tilesFor: tilesFor };
 })();
